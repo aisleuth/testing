@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+*.log
+
+# Vendored MediaPipe WASM runtime — regenerated from node_modules by
+# `npm install` (scripts/setup-assets.mjs). The hand-landmark model
+# (public/models/hand_landmarker.task) IS committed so the app works offline
+# even before postinstall runs.
+public/mediapipe-wasm/
+
+.DS_Store
+.vscode/
+.idea/
