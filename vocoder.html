@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Gesture Vocoder — hand-controlled voice synth</title>
+<style>
+  :root{
+    --bg:#0a0b12; --panel:#12141f; --panel2:#181b2b; --line:#262a3d;
+    --txt:#e7e9f5; --dim:#9aa0c0; --accent:#5eead4; --accent2:#a78bfa;
+    --warn:#fb7185; --ok:#4ade80; --amber:#fbbf24;
+    --radius:14px; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:
+      radial-gradient(1200px 700px at 80% -10%, rgba(167,139,250,.16), transparent 60%),
+      radial-gradient(1000px 600px at -10% 110%, rgba(94,234,212,.14), transparent 55%),
+      var(--bg);
+    color:var(--txt);
+    font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:22px 18px 60px}
+  header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+  .logo{
+    width:42px;height:42px;border-radius:12px;flex:none;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    display:grid;place-items:center;color:#06121a;font-weight:800;font-size:20px;
+    box-shadow:0 6px 24px rgba(94,234,212,.28);
+  }
+  h1{font-size:20px;margin:0;letter-spacing:.2px}
+  .sub{color:var(--dim);font-size:13px;margin-top:2px}
+  .grid{display:grid;grid-template-columns:1.35fr .9fr;gap:18px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{
+    background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--line);border-radius:var(--radius);
+    padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)
+  }
+  .stage{position:relative;border-radius:12px;overflow:hidden;background:#000;aspect-ratio:4/3}
+  video,canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+  video{z-index:1}
+  canvas.overlay{z-index:2}
+  .stage .hint{
+    position:absolute;z-index:3;inset:0;display:grid;place-items:center;text-align:center;
+    color:var(--dim);padding:24px;font-size:14px;pointer-events:none
+  }
+  .btn{
+    appearance:none;border:1px solid var(--line);background:#20243a;color:var(--txt);
+    padding:10px 16px;border-radius:10px;font-weight:600;cursor:pointer;transition:.15s;
+    font-size:14px
+  }
+  .btn:hover{border-color:var(--accent);transform:translateY(-1px)}
+  .btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#06121a;border:none}
+  .btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .toolbar{margin-top:12px;justify-content:space-between}
+  label.field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--dim);min-width:0}
+  select,input[type=range]{width:100%}
+  select{
+    background:#0e1120;color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:13px
+  }
+  .sliders{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+  input[type=range]{accent-color:var(--accent)}
+  .status-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
+  .stat{
+    background:#0e1120;border:1px solid var(--line);border-radius:11px;padding:11px 12px
+  }
+  .stat .k{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.6px}
+  .stat .v{font-size:17px;font-weight:700;margin-top:3px;display:flex;align-items:center;gap:8px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--dim);flex:none;box-shadow:0 0 0 3px rgba(255,255,255,.04)}
+  .dot.on{background:var(--ok);box-shadow:0 0 12px var(--ok)}
+  .dot.off{background:var(--warn);box-shadow:0 0 12px var(--warn)}
+  .dot.amber{background:var(--amber);box-shadow:0 0 12px var(--amber)}
+  .meter{height:9px;border-radius:6px;background:#0e1120;border:1px solid var(--line);overflow:hidden;margin-top:6px}
+  .meter > i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--amber),var(--warn));transition:width .05s linear}
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--dim);margin:2px 0 12px}
+  .legend{font-size:12.5px;color:var(--dim);line-height:1.7}
+  .legend b{color:var(--txt)}
+  .legend .hand{margin-top:10px}
+  .chip{display:inline-block;background:#0e1120;border:1px solid var(--line);border-radius:20px;padding:2px 10px;font-family:var(--mono);font-size:11px;color:var(--accent)}
+  .toggle{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);cursor:pointer;user-select:none}
+  .toggle input{accent-color:var(--accent2)}
+  .banner{margin-top:12px;padding:10px 12px;border-radius:10px;font-size:13px;display:none}
+  .banner.err{display:block;background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.4);color:#ffd7de}
+  .banner.info{display:block;background:rgba(94,234,212,.1);border:1px solid rgba(94,234,212,.35);color:#c7fff4}
+  footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}
+  code{font-family:var(--mono);background:#0e1120;padding:1px 5px;border-radius:5px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">◐</div>
+    <div>
+      <h1>Gesture Vocoder</h1>
+      <div class="sub">Talk into the mic. Steer the sound with your hands.</div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- LEFT: camera -->
+    <section class="card">
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted></video>
+        <canvas class="overlay" id="overlay"></canvas>
+        <div class="hint" id="hint">Press <b style="color:#fff;margin:0 4px">Start</b> to enable the webcam &amp; mic.</div>
+      </div>
+
+      <div class="row toolbar">
+        <div class="row">
+          <button class="btn primary" id="startBtn">▶ Start</button>
+          <button class="btn" id="stopBtn" disabled>■ Stop</button>
+        </div>
+        <label class="toggle" title="If hands are detected as the wrong side, flip this.">
+          <input type="checkbox" id="swapHands" checked> swap L / R hands
+        </label>
+      </div>
+
+      <div class="sliders">
+        <label class="field">Microphone input
+          <select id="micSelect"><option>Default — start first to list devices</option></select>
+        </label>
+        <label class="field">Output level <span id="outLbl" class="chip">75%</span>
+          <input type="range" id="outLevel" min="0" max="1" step="0.01" value="0.75">
+        </label>
+        <label class="field">Modulator sensitivity <span id="sensLbl" class="chip">×10</span>
+          <input type="range" id="sens" min="2" max="30" step="0.5" value="10">
+        </label>
+        <label class="field">Reverb amount <span id="revLbl" class="chip">45%</span>
+          <input type="range" id="revAmt" min="0" max="1" step="0.01" value="0.45">
+        </label>
+      </div>
+
+      <div class="banner" id="banner"></div>
+
+      <div class="row" style="margin-top:12px;gap:16px">
+        <div style="flex:1;min-width:120px">
+          <div style="font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.6px">Mic input</div>
+          <div class="meter"><i id="inMeter"></i></div>
+        </div>
+        <div style="flex:1;min-width:120px">
+          <div style="font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.6px">Vocoder output</div>
+          <div class="meter"><i id="outMeter"></i></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: status + legend -->
+    <section class="card">
+      <h2>Live state</h2>
+      <div class="status-grid">
+        <div class="stat">
+          <div class="k">Output</div>
+          <div class="v"><span class="dot" id="dMute"></span><span id="vMute">—</span></div>
+        </div>
+        <div class="stat">
+          <div class="k">Reverb</div>
+          <div class="v"><span class="dot" id="dRev"></span><span id="vRev">—</span></div>
+        </div>
+        <div class="stat">
+          <div class="k">Voicing</div>
+          <div class="v"><span class="dot" id="dVoice"></span><span id="vVoice">—</span></div>
+        </div>
+        <div class="stat">
+          <div class="k">Pitch (hand height)</div>
+          <div class="v"><span class="dot" id="dPitch"></span><span id="vPitch">—</span></div>
+        </div>
+      </div>
+
+      <h2 style="margin-top:20px">Gesture guide</h2>
+      <div class="legend">
+        <div class="hand"><b>✋ Left hand — output &amp; reverb</b></div>
+        ✊ closed fist → <b>mute</b> everything<br>
+        🖐 all five fingers → <b>full output + reverb</b><br>
+        ✋ four fingers, thumb tucked → <b>full output, no reverb</b>
+
+        <div class="hand"><b>👉 Right hand — voicing (fingers) &amp; pitch (height)</b></div>
+        ☝️ index → <b>voicing 1</b><br>
+        ✌️ index + middle → <b>voicing 2</b><br>
+        🤟 index + middle + ring → <b>voicing 3</b><br>
+        index + middle + ring + pinky → <b>voicing 4</b><br>
+        🖐 all five fingers → <b>voicing 5</b><br>
+        <span style="color:var(--dim)">Raise / lower the right hand to glide the pitch (snapped to a scale).</span>
+      </div>
+
+      <h2 style="margin-top:20px">Tips</h2>
+      <div class="legend">
+        Use earbuds to avoid feedback. For the cleanest robot voice, pick an
+        external / AirPods mic above and speak clearly. Left &amp; right refer to
+        <b>your</b> hands — toggle <code>swap L/R</code> if they're reversed.
+      </div>
+    </section>
+  </div>
+
+  <footer>Runs entirely in your browser · webcam + Web Audio · hand tracking by MediaPipe</footer>
+</div>
+
+<script type="module">
+import { HandLandmarker, FilesetResolver }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+// ---------- DOM ----------
+const $ = id => document.getElementById(id);
+const video=$('video'), overlay=$('overlay'), octx=overlay.getContext('2d');
+const startBtn=$('startBtn'), stopBtn=$('stopBtn'), hint=$('hint'), banner=$('banner');
+const micSelect=$('micSelect'), swapHands=$('swapHands');
+const outLevel=$('outLevel'), outLbl=$('outLbl');
+const sens=$('sens'), sensLbl=$('sensLbl');
+const revAmt=$('revAmt'), revLbl=$('revLbl');
+const inMeter=$('inMeter'), outMeter=$('outMeter');
+
+// ---------- App state ----------
+const state={
+  running:false,
+  muted:false,        // left fist
+  reverbOn:true,      // left hand
+  voicing:1,          // right hand fingers
+  baseMidi:57,        // right hand height (A3)
+  leftSeen:false, rightSeen:false,
+};
+let audio=null, hands=null, micStream=null, camStream=null, rafId=null, lastVideoTime=-1;
+
+function showBanner(msg,type='info'){ banner.className='banner '+type; banner.textContent=msg; }
+function hideBanner(){ banner.className='banner'; }
+
+// ================================================================
+//  AUDIO — channel vocoder built on the Web Audio API
+// ================================================================
+function buildAudio(){
+  const ctx=new (window.AudioContext||window.webkitAudioContext)();
+  const master=ctx.createGain(); master.gain.value=parseFloat(outLevel.value);
+  master.connect(ctx.destination);
+
+  // analyser on the output for the meter
+  const outAnalyser=ctx.createAnalyser(); outAnalyser.fftSize=1024;
+  master.connect(outAnalyser);
+
+  // --- modulator (mic) input bus ---
+  const modInput=ctx.createGain(); modInput.gain.value=1;
+  const inAnalyser=ctx.createAnalyser(); inAnalyser.fftSize=1024;
+  modInput.connect(inAnalyser);
+
+  // --- carrier (synth) bus ---
+  const carrier=ctx.createGain(); carrier.gain.value=0.9;
+
+  // carrier oscillators: up to 5 stacked voices
+  const voices=[];
+  for(let i=0;i<5;i++){
+    const osc=ctx.createOscillator(); osc.type='sawtooth';
+    const g=ctx.createGain(); g.gain.value=0;
+    osc.connect(g); g.connect(carrier); osc.start();
+    voices.push({osc,g});
+  }
+  // breath / consonant noise mixed into the carrier for intelligibility
+  const noiseBuf=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);
+  const nd=noiseBuf.getChannelData(0);
+  for(let i=0;i<nd.length;i++) nd[i]=Math.random()*2-1;
+  const noise=ctx.createBufferSource(); noise.buffer=noiseBuf; noise.loop=true;
+  const noiseHP=ctx.createBiquadFilter(); noiseHP.type='highpass'; noiseHP.frequency.value=1500;
+  const noiseG=ctx.createGain(); noiseG.gain.value=0.12;
+  noise.connect(noiseHP); noiseHP.connect(noiseG); noiseG.connect(carrier); noise.start();
+
+  // --- rectifier curve (abs) for envelope followers ---
+  const curve=new Float32Array(2048);
+  for(let i=0;i<curve.length;i++){const x=i/1024-1; curve[i]=Math.abs(x);}
+
+  // --- filter bank ---
+  const dry=ctx.createGain();            // vocoder sum (pre-reverb)
+  const NB=20, fLo=140, fHi=6500;
+  for(let b=0;b<NB;b++){
+    const f=fLo*Math.pow(fHi/fLo, b/(NB-1));
+    // carrier band
+    const cbp=ctx.createBiquadFilter(); cbp.type='bandpass'; cbp.frequency.value=f; cbp.Q.value=5.5;
+    carrier.connect(cbp);
+    const cGain=ctx.createGain(); cGain.gain.value=0;  // driven by modulator envelope
+    cbp.connect(cGain); cGain.connect(dry);
+    // modulator band → envelope follower
+    const mbp=ctx.createBiquadFilter(); mbp.type='bandpass'; mbp.frequency.value=f; mbp.Q.value=5.5;
+    modInput.connect(mbp);
+    const rect=ctx.createWaveShaper(); rect.curve=curve;
+    const env=ctx.createBiquadFilter(); env.type='lowpass'; env.frequency.value=22;
+    const makeup=ctx.createGain(); makeup.gain.value=parseFloat(sens.value);
+    mbp.connect(rect); rect.connect(env); env.connect(makeup);
+    makeup.connect(cGain.gain);      // audio-rate modulation of carrier band gain
+    a_makeups.push(makeup);
+  }
+
+  // --- reverb send ---
+  const conv=ctx.createConvolver(); conv.buffer=makeIR(ctx,2.6,3.2);
+  const reverbSend=ctx.createGain(); reverbSend.gain.value=state.reverbOn?parseFloat(revAmt.value):0;
+  dry.connect(master);                 // dry path
+  dry.connect(reverbSend); reverbSend.connect(conv); conv.connect(master); // wet path
+
+  return {ctx,master,modInput,carrier,voices,inAnalyser,outAnalyser,reverbSend};
+}
+const a_makeups=[];
+
+function makeIR(ctx,seconds,decay){
+  const rate=ctx.sampleRate, len=Math.floor(rate*seconds);
+  const ir=ctx.createBuffer(2,len,rate);
+  for(let c=0;c<2;c++){const d=ir.getChannelData(c);
+    for(let i=0;i<len;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/len,decay);}
+  return ir;
+}
+
+// voicing intervals (semitones) relative to base note
+const VOICINGS={
+  1:[0],
+  2:[0,7],
+  3:[0,4,7],
+  4:[0,4,7,11],
+  5:[0,4,7,11,14],
+};
+const midiToHz = m => 440*Math.pow(2,(m-69)/12);
+
+function applyVoicing(){
+  if(!audio) return;
+  const t=audio.ctx.currentTime;
+  const ivals=VOICINGS[state.voicing]||VOICINGS[1];
+  const per=0.9/Math.sqrt(ivals.length);   // keep summed level roughly constant
+  audio.voices.forEach((v,i)=>{
+    if(i<ivals.length){
+      v.osc.frequency.setTargetAtTime(midiToHz(state.baseMidi+ivals[i]),t,0.05);
+      v.g.gain.setTargetAtTime(per,t,0.04);
+    } else {
+      v.g.gain.setTargetAtTime(0,t,0.04);
+    }
+  });
+}
+function applyOutput(){
+  if(!audio) return;
+  const t=audio.ctx.currentTime;
+  audio.master.gain.setTargetAtTime(state.muted?0:parseFloat(outLevel.value),t,0.03);
+  audio.reverbSend.gain.setTargetAtTime(state.reverbOn?parseFloat(revAmt.value):0,t,0.06);
+}
+
+// ================================================================
+//  MIC handling (default / external / AirPods, hot-swappable)
+// ================================================================
+async function setMic(deviceId){
+  if(!audio) return;
+  const constraints={audio:{
+    deviceId: deviceId?{exact:deviceId}:undefined,
+    echoCancellation:false, noiseSuppression:false, autoGainControl:false
+  }};
+  const stream=await navigator.mediaDevices.getUserMedia(constraints);
+  if(micStream) micStream.getTracks().forEach(t=>t.stop());
+  micStream=stream;
+  if(audio._src){ try{audio._src.disconnect();}catch(e){} }
+  audio._src=audio.ctx.createMediaStreamSource(stream);
+  audio._src.connect(audio.modInput);
+}
+async function listMics(){
+  const devs=await navigator.mediaDevices.enumerateDevices();
+  const mics=devs.filter(d=>d.kind==='audioinput');
+  micSelect.innerHTML='';
+  const def=document.createElement('option'); def.value=''; def.textContent='System default'; micSelect.appendChild(def);
+  mics.forEach(d=>{
+    const o=document.createElement('option'); o.value=d.deviceId;
+    o.textContent=d.label||`Microphone ${micSelect.length}`;
+    micSelect.appendChild(o);
+  });
+}
+
+// ================================================================
+//  HAND TRACKING + GESTURE RECOGNITION
+// ================================================================
+const HAND_CONNECTIONS=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],[0,17]];
+
+function fingersUp(lm){
+  // returns [thumb,index,middle,ring,pinky]
+  const up=[false,false,false,false,false];
+  const tips=[8,12,16,20], pips=[6,10,14,18];
+  for(let i=0;i<4;i++) up[i+1]= lm[tips[i]].y < lm[pips[i]].y-0.02;
+  // thumb: orientation from palm (pinky-MCP vs index-MCP x)
+  const rightSide = lm[17].x < lm[5].x;
+  up[0] = rightSide ? (lm[4].x > lm[3].x+0.02) : (lm[4].x < lm[3].x-0.02);
+  return up;
+}
+function classifyLeft(up){
+  const count=up.filter(Boolean).length;
+  const nonThumb=up.slice(1).filter(Boolean).length;
+  if(count===0) return 'mute';
+  if(up[0] && nonThumb===4) return 'full';
+  if(!up[0] && nonThumb===4) return 'noreverb';
+  return null;
+}
+function classifyRight(up){
+  const [t,i,m,r,p]=up;
+  const nonThumb=i+m+r+p;
+  if(t && nonThumb===4) return 5;
+  if(i&&!m&&!r&&!p) return 1;
+  if(i&&m&&!r&&!p) return 2;
+  if(i&&m&&r&&!p) return 3;
+  if(i&&m&&r&&p) return 4;
+  return null;
+}
+
+// gesture debouncing (majority vote over recent frames)
+const hist={left:[], right:[], voice:[]};
+function vote(arr,val,keep=5){
+  arr.push(val); if(arr.length>keep) arr.shift();
+  const counts=new Map();
+  for(const v of arr){ const k=JSON.stringify(v); counts.set(k,(counts.get(k)||0)+1); }
+  let best=null,bn=0;
+  for(const [k,n] of counts){ if(n>bn){bn=n;best=k;} }
+  return best===null?null:JSON.parse(best);
+}
+
+async function loadModel(){
+  const fileset=await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  hands=await HandLandmarker.createFromOptions(fileset,{
+    baseOptions:{modelAssetPath:
+      "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"},
+    runningMode:"VIDEO", numHands:2
+  });
+}
+
+function loop(){
+  if(!state.running) return;
+  rafId=requestAnimationFrame(loop);
+  if(video.readyState<2) return;
+
+  // keep overlay sized to the video
+  if(overlay.width!==video.videoWidth){ overlay.width=video.videoWidth; overlay.height=video.videoHeight; }
+  octx.clearRect(0,0,overlay.width,overlay.height);
+
+  let res=null;
+  if(video.currentTime!==lastVideoTime){
+    lastVideoTime=video.currentTime;
+    try{ res=hands.detectForVideo(video,performance.now()); }catch(e){ return; }
+  }
+  let leftGesture=null, rightGesture=null, rightHeight=null;
+  state.leftSeen=false; state.rightSeen=false;
+
+  if(res&&res.landmarks){
+    for(let h=0;h<res.landmarks.length;h++){
+      const lm=res.landmarks[h];
+      let side=res.handedness?.[h]?.[0]?.categoryName || 'Right';
+      if(swapHands.checked) side = side==='Left'?'Right':'Left';
+      const up=fingersUp(lm);
+      drawHand(lm, side==='Left'?'#5eead4':'#a78bfa', up);
+
+      if(side==='Left'){
+        state.leftSeen=true;
+        leftGesture=classifyLeft(up);
+      } else {
+        state.rightSeen=true;
+        rightGesture=classifyRight(up);
+        // hand height → pitch. use wrist(0) & middle-mcp(9) midpoint
+        rightHeight=(lm[0].y+lm[9].y)/2;
+      }
+    }
+  }
+
+  // ---- apply LEFT hand (debounced) ----
+  const lg=vote(hist.left, leftGesture);
+  if(lg==='mute'){ state.muted=true; }
+  else if(lg==='full'){ state.muted=false; state.reverbOn=true; }
+  else if(lg==='noreverb'){ state.muted=false; state.reverbOn=false; }
+  applyOutput();
+
+  // ---- apply RIGHT hand (debounced) ----
+  const rg=vote(hist.right, rightGesture);
+  let voicingChanged=false;
+  if(rg!==null && rg!==state.voicing){ state.voicing=rg; voicingChanged=true; }
+  if(rightHeight!==null){
+    // map height (0 top → high, 1 bottom → low) to a 2-octave major scale
+    const y=Math.min(1,Math.max(0,rightHeight));
+    const lowMidi=45, span=24;                 // A2 .. A4
+    const raw=lowMidi+(1-y)*span;
+    const major=[0,2,4,5,7,9,11];
+    const oct=Math.floor((raw-lowMidi)/12), semi=raw-lowMidi-oct*12;
+    let best=major[0],bd=99; for(const s of major){const d=Math.abs(s-semi); if(d<bd){bd=d;best=s;}}
+    const snapped=lowMidi+oct*12+best;
+    if(snapped!==state.baseMidi){ state.baseMidi=snapped; voicingChanged=true; }
+  }
+  if(voicingChanged) applyVoicing();
+
+  updateStatus();
+  drawMeters();
+}
+
+// ================================================================
+//  DRAWING
+// ================================================================
+function drawHand(lm,color,up){
+  const W=overlay.width,H=overlay.height;
+  octx.lineWidth=Math.max(2,W/320);
+  octx.strokeStyle=color; octx.fillStyle=color;
+  for(const [a,b] of HAND_CONNECTIONS){
+    octx.beginPath();
+    octx.moveTo(lm[a].x*W,lm[a].y*H);
+    octx.lineTo(lm[b].x*W,lm[b].y*H);
+    octx.stroke();
+  }
+  const tips=[4,8,12,16,20];
+  for(let i=0;i<21;i++){
+    const isTip=tips.includes(i);
+    octx.beginPath();
+    octx.arc(lm[i].x*W,lm[i].y*H,isTip?W/95:W/150,0,7);
+    octx.fillStyle= isTip? (up[tips.indexOf(i)]?'#fff':'#555') : color;
+    octx.fill();
+  }
+}
+function drawMeters(){
+  if(!audio) return;
+  inMeter.style.width=(rms(audio.inAnalyser)*140).toFixed(1)+'%';
+  outMeter.style.width=(rms(audio.outAnalyser)*140).toFixed(1)+'%';
+}
+const _buf=new Float32Array(1024);
+function rms(an){ an.getFloatTimeDomainData(_buf); let s=0; for(let i=0;i<_buf.length;i++)s+=_buf[i]*_buf[i]; return Math.min(1,Math.sqrt(s/_buf.length)); }
+
+const NOTE=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+function updateStatus(){
+  set('dMute','vMute', state.muted?'off':'on', state.muted?'MUTED':'ON', !state.leftSeen);
+  set('dRev','vRev', state.reverbOn?'on':'amber', state.reverbOn?'ON':'OFF', !state.leftSeen);
+  set('dVoice','vVoice','on','Voicing '+state.voicing, !state.rightSeen);
+  const m=state.baseMidi; const name=NOTE[m%12]+(Math.floor(m/12)-1);
+  set('dPitch','vPitch','on',name, !state.rightSeen);
+}
+function set(dotId,valId,cls,txt,idle){
+  const d=$(dotId); d.className='dot'+(idle?'':' '+cls);
+  $(valId).textContent=txt;
+}
+
+// ================================================================
+//  START / STOP
+// ================================================================
+async function start(){
+  startBtn.disabled=true; hideBanner();
+  try{
+    hint.textContent='Requesting camera & microphone…';
+    audio=buildAudio();
+    if(audio.ctx.state==='suspended') await audio.ctx.resume();
+
+    // camera
+    camStream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'},audio:false});
+    video.srcObject=camStream; await video.play();
+
+    // mic (default) + device list
+    await setMic('');
+    await listMics();
+
+    hint.textContent='Loading hand-tracking model…';
+    await loadModel();
+
+    hint.style.display='none';
+    state.running=true; stopBtn.disabled=false;
+    applyVoicing(); applyOutput();
+    loop();
+    showBanner('Live. Show your left hand for output/reverb, right hand for voicing & pitch.','info');
+    setTimeout(hideBanner,6000);
+  }catch(err){
+    console.error(err);
+    startBtn.disabled=false; hint.style.display='grid';
+    hint.innerHTML='Press <b style="color:#fff">Start</b> to enable the webcam &amp; mic.';
+    let msg='Could not start: '+(err&&err.message||err);
+    if(err&&err.name==='NotAllowedError') msg='Camera/mic permission denied. Allow access and try again.';
+    if(String(err).includes('Failed to fetch')||String(err).includes('dynamically imported'))
+      msg='Could not load the hand-tracking model (needs internet on first run). Check your connection.';
+    showBanner(msg,'err');
+  }
+}
+function stop(){
+  state.running=false; if(rafId)cancelAnimationFrame(rafId);
+  if(camStream)camStream.getTracks().forEach(t=>t.stop());
+  if(micStream)micStream.getTracks().forEach(t=>t.stop());
+  if(audio){ try{audio.ctx.close();}catch(e){} audio=null; }
+  a_makeups.length=0;
+  octx&&octx.clearRect(0,0,overlay.width,overlay.height);
+  video.srcObject=null;
+  stopBtn.disabled=true; startBtn.disabled=false;
+  hint.style.display='grid'; hint.innerHTML='Press <b style="color:#fff">Start</b> to enable the webcam &amp; mic.';
+}
+
+// ---------- UI wiring ----------
+startBtn.onclick=start; stopBtn.onclick=stop;
+micSelect.onchange=()=>{ if(audio) setMic(micSelect.value).catch(e=>showBanner('Mic switch failed: '+e.message,'err')); };
+outLevel.oninput=()=>{ outLbl.textContent=Math.round(outLevel.value*100)+'%'; applyOutput(); };
+revAmt.oninput =()=>{ revLbl.textContent=Math.round(revAmt.value*100)+'%'; applyOutput(); };
+sens.oninput   =()=>{ sensLbl.textContent='×'+parseFloat(sens.value).toFixed(0);
+  if(audio){ const t=audio.ctx.currentTime; a_makeups.forEach(g=>g.gain.setTargetAtTime(parseFloat(sens.value),t,0.05)); } };
+window.addEventListener('beforeunload',stop);
+if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
+  showBanner('This browser does not support camera/mic capture.','err');
+</script>
+</body>
+</html>
